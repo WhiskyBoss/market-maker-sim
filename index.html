@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>做市商模擬 Market Maker Simulation</title>
+<style>
+:root{--bg:#0a1410;--panel:#122019;--panel2:#1a2f24;--ink:#e8f3ec;--muted:#9db8a8;--acc:#51cf66;--acc2:#ffd43b;--good:#51cf66;--bad:#ff6b6b;--warn:#ffa94d;--line:#274435}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:linear-gradient(160deg,#0a1410,#10241a 60%,#0d1b2b);color:var(--ink);min-height:100vh}
+header{padding:26px 16px 6px;text-align:center}h1{margin:0;font-size:clamp(1.45rem,4.5vw,2.3rem)}h1 .a{color:var(--acc)}
+.sub{color:var(--muted);max-width:840px;margin:10px auto 0;line-height:1.65;font-size:.95rem}
+main{max-width:1080px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:1.08rem;color:var(--acc)}.card h3{margin:14px 0 8px;font-size:.98rem;color:var(--acc2)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{margin:2px 0}
+label{color:var(--muted);font-size:.9rem}
+input[type=number]{background:#08110c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:1rem;font-family:inherit;width:110px}
+input[type=range]{accent-color:var(--acc);flex:1;min-width:110px}
+button{background:var(--acc);color:#04150a;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;font-size:.95rem}
+button.alt{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}button.gold{background:var(--acc2);color:#231a00}
+button:hover{filter:brightness(1.1)}
+.preset{background:var(--panel2);color:var(--acc2);border:1px dashed var(--line);padding:7px 12px;font-size:.86rem}
+.params{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:6px 22px}
+.param{display:flex;gap:8px;align-items:center}.param label{flex:0 0 148px}.param input[type=number]{width:86px;padding:7px}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.stat{background:#08110c;border:1px solid var(--line);border-radius:10px;padding:8px 14px;text-align:center;min-width:116px;flex:1}
+.stat b{display:block;font-size:1.12rem;color:var(--acc);word-break:break-all}.stat span{font-size:.76rem;color:var(--muted)}
+.stat.good b{color:var(--good)}.stat.bad b{color:var(--bad)}.stat.gold b{color:var(--acc2)}
+.note{color:var(--muted);line-height:1.7;font-size:.92rem}.note code{background:#08110c;padding:1px 6px;border-radius:5px;color:var(--acc2)}
+.msg{min-height:1.5em;font-weight:700;font-size:1.02rem;line-height:1.6}.msg.good{color:var(--good)}.msg.bad{color:var(--bad)}.msg.warn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:600}
+tr.best td{background:rgba(81,207,102,.12);font-weight:700}
+.tablewrap{overflow-x:auto}
+canvas{width:100%;height:auto;background:#08110c;border:1px solid var(--line);border-radius:10px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--muted);margin:6px 0}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+.warnbox{background:rgba(255,107,107,.09);border:1px solid rgba(255,107,107,.5);border-radius:10px;padding:12px 14px;line-height:1.7;font-size:.93rem}
+.simtag{display:inline-block;background:rgba(255,212,59,.15);border:1px solid var(--acc2);color:var(--acc2);border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:700}
+footer{max-width:1080px;margin:0 auto;padding:8px 16px 36px;color:var(--muted);font-size:.84rem;line-height:1.7}
+</style>
+</head>
+<body>
+<header>
+<h1><span class="a">做市商</span>模擬實驗室</h1>
+<p class="sub">做市商（market maker）同時報買價與賣價，靠價差賺錢——但訂單流裡藏著「知情交易者」，他們只在價格對自己有利時才成交。價差收入 vs 逆向選擇損失，加上庫存風險，就是做市的全部故事。</p>
+<p><span class="simtag">⚠️ 模擬市場 · 非即時行情</span></p>
+</header>
+<main>
+<div class="warnbox"><b>非投資建議：</b>本頁為教學模擬，價格、訂單流與損益皆由簡化模型隨機生成，不是即時市場數據，也不構成任何交易建議。真實做市涉及延遲競爭、費用返佣、避險與監管義務，遠比本模型複雜。</div>
+
+<div class="card">
+<h2>1️⃣ 設定你的做市策略與市場環境</h2>
+<div class="params">
+<div class="param"><label for="halfSpread">半價差（報價距離）</label><input type="range" id="halfSpreadRange" min="0.01" max="0.4" step="0.01" value="0.06"><input type="number" id="halfSpread" min="0.001" max="2" step="0.01" value="0.06"></div>
+<div class="param"><label for="sigma">波動 σ（每步）</label><input type="range" id="sigmaRange" min="0.02" max="0.4" step="0.01" value="0.1"><input type="number" id="sigma" min="0.001" max="2" step="0.01" value="0.1"></div>
+<div class="param"><label for="informedPct">知情交易者比例 %</label><input type="range" id="informedRange" min="0" max="90" step="5" value="25"><input type="number" id="informedPct" min="0" max="100" step="5" value="25"></div>
+<div class="param"><label for="arrivalPct">訂單到達率 %／步</label><input type="range" id="arrivalRange" min="10" max="100" step="5" value="70"><input type="number" id="arrivalPct" min="0" max="100" step="5" value="70"></div>
+<div class="param"><label for="skew">庫存傾斜係數 γ</label><input type="range" id="skewRange" min="0" max="0.05" step="0.002" value="0.01"><input type="number" id="skew" min="0" max="1" step="0.002" value="0.01"></div>
+<div class="param"><label for="maxInv">庫存上限（單位）</label><input type="range" id="maxInvRange" min="5" max="200" step="5" value="50"><input type="number" id="maxInv" min="1" max="10000" step="5" value="50"></div>
+<div class="param"><label for="steps">模擬步數</label><input type="range" id="stepsRange" min="500" max="10000" step="500" value="3000"><input type="number" id="steps" min="10" max="50000" step="500" value="3000"></div>
+<div class="param"><label for="seed">隨機種子 seed</label><input type="range" id="seedRange" min="1" max="999" step="1" value="42"><input type="number" id="seed" min="0" step="1" value="42"></div>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="runBtn">▶ 執行模擬</button>
+<button id="liveBtn" class="gold">⏵ 即時播放</button>
+<button class="preset" id="presetCalm">情境：平靜市場（少知情者）</button>
+<button class="preset" id="presetToxic">情境：毒性訂單流（多知情者）</button>
+<button class="preset" id="presetNoSkew">情境：關閉庫存傾斜</button>
+</div>
+<p class="note">模型：中間價每步隨機漫步 <code>mid += σ·N(0,1)</code>（起始 100）。知情者預先知道這一步的漲跌，只在成交價對自己有利時才下單（逆向選擇）；不知情者隨機買賣，但價差越寬、成交意願越低。做市商報價 <code>bid/ask = 保留價 ∓ 半價差</code>，保留價 <code>= mid − γ·庫存</code>：庫存太長時整體報價下移，鼓勵別人買走、抑制再賣給你。庫存達上限時停報該側。</p>
+</div>
+
+<div class="card">
+<h2>2️⃣ 模擬結果與損益拆解</h2>
+<p class="msg" id="verdict"></p>
+<div id="statsOut"></div>
+<h3>損益拆解（恆等式：總損益 = 價差收入 + 庫存持有損益 + 成交後標記損益）</h3>
+<div id="decompOut"></div>
+<p class="note">「成交後標記損益」（markout）衡量成交後價格往哪走：知情者成交後價格總是往不利於做市商的方向走，這部分就是<b>逆向選擇損失</b>；不知情者的 markout 期望為零。庫存持有損益是既有庫存隨價格漫步的浮動，期望為零但波動很大——這就是庫存風險。</p>
+</div>
+
+<div class="card">
+<h2>3️⃣ 價格、庫存與損益走勢</h2>
+<div class="legend"><span><i style="background:#e8f3ec"></i>中間價 mid</span><span><i style="background:#51cf66"></i>買價 bid</span><span><i style="background:#ff6b6b"></i>賣價 ask</span></div>
+<canvas id="priceCanvas" width="960" height="300"></canvas>
+<div class="legend"><span><i style="background:#ffd43b"></i>庫存 inventory</span><span><i style="background:#4cc9f0"></i>累計損益 P&amp;L（右圖）</span></div>
+<canvas id="invCanvas" width="960" height="240"></canvas>
+<canvas id="pnlCanvas" width="960" height="240" style="margin-top:10px"></canvas>
+</div>
+
+<div class="card">
+<h2>4️⃣ 最佳價差在哪？（多種子平均）</h2>
+<p class="note">單次模擬運氣成分很大。下方用多個隨機種子重跑不同半價差，比較平均損益：太窄會被知情者吃掉，太寬則沒人成交，中間存在最佳點（且知情者越多、最佳價差越寬）。</p>
+<div class="row"><button id="sweepBtn" class="gold">▶ 掃描價差（每格 16 個種子）</button></div>
+<div class="tablewrap" id="sweepOut"></div>
+</div>
+
+<div class="card">
+<h2>📚 重點整理</h2>
+<p class="note">・做市商的價差不是白賺的：它同時是「提供流動性的報酬」與「被知情者逆向選擇的保險費」。<br>
+・庫存傾斜（skew）用犧牲一點報價邊際，換取庫存均值回歸、降低持有風險——Avellaneda–Stoikov 模型的直覺正是如此。<br>
+・波動 σ 上升或知情者比例上升時，合理價差必須變寬；這也是重大新聞時買賣價差瞬間拉大的原因。<br>
+・簡化說明：每筆成交固定 1 單位、無手續費與返佣、無競爭做市商、知情者只看一步未來、中間價為算術隨機漫步。真實市場還包含訂單簿排隊、延遲與跨市場避險。</p>
+</div>
+</main>
+<footer>
+<b>免責聲明：</b>本網站為教育與學習用途的互動示範，<b>非投資建議</b>，不構成任何買賣證券、外匯或其他金融商品的推薦。所有價格與訂單流皆為模型模擬，非即時市場數據；模型經過大幅簡化，模擬損益不代表真實做市或交易結果。投資與交易具風險，可能損失本金。所有運算皆在瀏覽器本機執行，不蒐集、不上傳任何資料。
+</footer>
+<script>
+'use strict';
+/* ---------- seedable RNG + gaussian (fixed draws per call) ---------- */
+function mulberry32(seed){let a=(seed>>>0)||1;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){ // Box-Muller, consumes exactly 2 uniforms, no cached spare
+  let u=rng();if(u<=0)u=1e-12;const v=rng();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+const DEFAULT_PARAMS={mid0:100,halfSpread:0.06,sigma:0.10,informedShare:0.25,
+  arrival:0.70,skew:0.01,maxInv:50,steps:3000,seed:42,elasticity:3};
+function normalizeParams(p){
+  const o=Object.assign({},DEFAULT_PARAMS,p||{});
+  o.halfSpread=Math.max(0.0001,o.halfSpread);o.sigma=Math.max(0,o.sigma);
+  o.informedShare=Math.min(1,Math.max(0,o.informedShare));
+  o.arrival=Math.min(1,Math.max(0,o.arrival));
+  o.maxInv=Math.max(1,Math.floor(o.maxInv));o.steps=Math.max(1,Math.floor(o.steps));
+  return o;
+}
+/* Reservation price shifts against inventory: long -> quote lower on both sides. */
+function quotesFor(mid,inv,p){
+  const reservation=mid-p.skew*inv;
+  return {bid:reservation-p.halfSpread,ask:reservation+p.halfSpread,reservation:reservation,
+    bidActive:inv<p.maxInv,   // won't buy more when at long limit
+    askActive:inv>-p.maxInv}; // won't sell more when at short limit
+}
+function createSim(params){
+  const p=normalizeParams(params);
+  const rng=mulberry32(p.seed);
+  const s={p:p,t:0,mid:p.mid0,inv:0,cash:0,
+    spreadRevenue:0,holdingPnL:0,informedMarkout:0,uninformedMarkout:0,
+    trades:0,informedTrades:0,uninformedTrades:0,maxAbsInv:0,invAbsSum:0,
+    series:{t:[0],mid:[p.mid0],bid:[],ask:[],inv:[0],pnl:[0]}};
+  const q0=quotesFor(s.mid,0,p);s.series.bid.push(q0.bid);s.series.ask.push(q0.ask);
+  s.pnl=function(){return s.cash+s.inv*s.mid;};
+  s.step=function(){
+    // fixed RNG draw order every step -> same price path across parameter choices
+    const d=p.sigma*gauss(rng);
+    const arriveDraw=rng(),typeDraw=rng(),sideDraw=rng(),acceptDraw=rng();
+    const q=quotesFor(s.mid,s.inv,p);
+    const invBefore=s.inv;
+    let traded=0; // signed from market-maker perspective: +1 MM buys, -1 MM sells
+    let informed=false,price=0;
+    if(arriveDraw<p.arrival){
+      informed=typeDraw<p.informedShare;
+      if(informed){
+        const futureMid=s.mid+d;
+        if(q.askActive&&futureMid>q.ask){traded=-1;price=q.ask;}       // informed buys cheap
+        else if(q.bidActive&&futureMid<q.bid){traded=1;price=q.bid;}   // informed sells dear
+      }else{
+        // uninformed flow dries up as the spread widens
+        const acceptProb=Math.exp(-p.elasticity*p.halfSpread);
+        if(acceptDraw<acceptProb){
+          if(sideDraw<0.5&&q.askActive){traded=-1;price=q.ask;}
+          else if(sideDraw>=0.5&&q.bidActive){traded=1;price=q.bid;}
+        }
+      }
+    }
+    if(traded!==0){
+      s.cash-=traded*price;s.inv+=traded;s.trades++;
+      s.spreadRevenue+=traded*(s.mid-price); // edge vs contemporaneous mid
+      if(informed){s.informedTrades++;s.informedMarkout+=traded*d;}
+      else{s.uninformedTrades++;s.uninformedMarkout+=traded*d;}
+    }
+    s.holdingPnL+=invBefore*d;
+    s.mid+=d;s.t++;
+    s.maxAbsInv=Math.max(s.maxAbsInv,Math.abs(s.inv));s.invAbsSum+=Math.abs(s.inv);
+    const qn=quotesFor(s.mid,s.inv,p);
+    s.series.t.push(s.t);s.series.mid.push(s.mid);
+    s.series.bid.push(qn.bid);s.series.ask.push(qn.ask);
+    s.series.inv.push(s.inv);s.series.pnl.push(s.pnl());
+    return {t:s.t,mid:s.mid,inv:s.inv,pnl:s.pnl(),traded:traded,informed:informed&&traded!==0};
+  };
+  s.summary=function(){
+    const pnl=s.pnl();
+    return {steps:s.t,finalMid:s.mid,finalInv:s.inv,cash:s.cash,pnl:pnl,
+      spreadRevenue:s.spreadRevenue,holdingPnL:s.holdingPnL,
+      informedMarkout:s.informedMarkout,uninformedMarkout:s.uninformedMarkout,
+      adverseSelectionLoss:-s.informedMarkout,
+      trades:s.trades,informedTrades:s.informedTrades,uninformedTrades:s.uninformedTrades,
+      maxAbsInv:s.maxAbsInv,meanAbsInv:s.t?s.invAbsSum/s.t:0,
+      pnlPerTrade:s.trades?pnl/s.trades:0};
+  };
+  return s;
+}
+function simulate(params){
+  const p=normalizeParams(params);
+  const sim=createSim(p);
+  for(let i=0;i<p.steps;i++)sim.step();
+  return {params:p,summary:sim.summary(),series:sim.series};
+}
+function runBatch(params,seeds){
+  const list=seeds&&seeds.length?seeds:[1,2,3,4,5,6,7,8];
+  const runs=list.map(function(sd){
+    return simulate(Object.assign({},params,{seed:sd})).summary;});
+  function mean(k){return runs.reduce(function(a,r){return a+r[k];},0)/runs.length;}
+  const pnlMean=mean('pnl');
+  const pnlSd=Math.sqrt(runs.reduce(function(a,r){return a+(r.pnl-pnlMean)*(r.pnl-pnlMean);},0)/runs.length);
+  return {runs:runs,n:runs.length,pnlMean:pnlMean,pnlSd:pnlSd,
+    spreadRevenueMean:mean('spreadRevenue'),adverseLossMean:mean('adverseSelectionLoss'),
+    holdingPnLMean:mean('holdingPnL'),tradesMean:mean('trades'),
+    informedTradesMean:mean('informedTrades'),meanAbsInvMean:mean('meanAbsInv'),
+    winRate:runs.filter(function(r){return r.pnl>0;}).length/runs.length};
+}
+function sweepSpreads(params,spreads,seeds){
+  return spreads.map(function(hs){
+    const b=runBatch(Object.assign({},params,{halfSpread:hs}),seeds);
+    return {halfSpread:hs,pnlMean:b.pnlMean,pnlSd:b.pnlSd,tradesMean:b.tradesMean,
+      informedTradesMean:b.informedTradesMean,adverseLossMean:b.adverseLossMean,
+      spreadRevenueMean:b.spreadRevenueMean,winRate:b.winRate};
+  });
+}
+
+/* ---------- UI ---------- */
+const state={params:Object.assign({},DEFAULT_PARAMS),lastResult:null,lastSweep:null,live:null,liveTimer:null};
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return Number(x).toLocaleString('en-US',{minimumFractionDigits:d==null?2:d,maximumFractionDigits:d==null?2:d});}
+function signed(x,d){return (x>=0?'+':'')+fmt(x,d);}
+function readParams(){
+  return normalizeParams({mid0:100,
+    halfSpread:parseFloat($('halfSpread').value),
+    sigma:parseFloat($('sigma').value),
+    informedShare:(parseFloat($('informedPct').value)||0)/100,
+    arrival:(parseFloat($('arrivalPct').value)||0)/100,
+    skew:parseFloat($('skew').value)||0,
+    maxInv:parseFloat($('maxInv').value),
+    steps:parseFloat($('steps').value),
+    seed:parseFloat($('seed').value)||0});
+}
+function writeParams(p){
+  const set=function(id,v){$(id).value=v;const r=$(id+'Range')||$(id.replace(/Pct$/,'')+'Range');if(r)r.value=v;};
+  set('halfSpread',p.halfSpread);set('sigma',p.sigma);
+  set('informedPct',Math.round(p.informedShare*100));set('arrivalPct',Math.round(p.arrival*100));
+  set('skew',p.skew);set('maxInv',p.maxInv);set('steps',p.steps);set('seed',p.seed);
+}
+function statHTML(b,s,cls){return '<div class="stat '+(cls||'')+'"><b>'+b+'</b><span>'+s+'</span></div>';}
+function renderSummary(sum,p){
+  const v=$('verdict');
+  if(sum.pnl>0){v.className='msg good';v.textContent='✅ 本次模擬做市獲利 '+signed(sum.pnl)+'（價差收入蓋過逆向選擇與庫存波動）。換個種子再試，結果可能翻盤——單次結果含大量運氣。';}
+  else{v.className='msg bad';v.textContent='❌ 本次模擬做市虧損 '+signed(sum.pnl)+'。檢查下方拆解：是被知情者吃掉（逆向選擇），還是庫存浮虧？';}
+  $('statsOut').innerHTML='<div class="stats">'
+    +statHTML(signed(sum.pnl),'總損益 P&L',sum.pnl>=0?'good':'bad')
+    +statHTML(fmt(sum.finalMid),'最終中間價')
+    +statHTML((sum.finalInv>=0?'+':'')+sum.finalInv+' 單位','最終庫存')
+    +statHTML(sum.maxAbsInv+' 單位','最大庫存絕對值','gold')
+    +statHTML(sum.trades+' 筆','總成交（知情 '+sum.informedTrades+'／不知情 '+sum.uninformedTrades+'）')
+    +statHTML(signed(sum.pnlPerTrade,3),'每筆平均損益',sum.pnlPerTrade>=0?'good':'bad')
+    +'</div>';
+  $('decompOut').innerHTML='<div class="stats">'
+    +statHTML(signed(sum.spreadRevenue),'價差收入（成交邊際）','good')
+    +statHTML(signed(sum.informedMarkout),'逆向選擇（知情 markout）','bad')
+    +statHTML(signed(sum.uninformedMarkout),'不知情 markout（期望≈0）')
+    +statHTML(signed(sum.holdingPnL),'庫存持有損益（期望≈0）','gold')
+    +'</div>';
+}
+function drawLines(canvasId,datasets,zeroLine){
+  const cv=$(canvasId);if(!cv)return;
+  let ctx=null;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  const W=cv.width,H=cv.height,padL=56,padR=14,padT=14,padB=26;
+  ctx.clearRect(0,0,W,H);
+  let lo=Infinity,hi=-Infinity,n=0;
+  datasets.forEach(function(ds){n=Math.max(n,ds.data.length);
+    ds.data.forEach(function(y){if(y<lo)lo=y;if(y>hi)hi=y;});});
+  if(!isFinite(lo)){lo=0;hi=1;}
+  if(zeroLine){lo=Math.min(lo,0);hi=Math.max(hi,0);}
+  if(hi-lo<1e-9){hi+=0.5;lo-=0.5;}
+  const X=function(i){return padL+(W-padL-padR)*(n<=1?0:i/(n-1));};
+  const Y=function(y){return padT+(H-padT-padB)*(1-(y-lo)/(hi-lo));};
+  ctx.strokeStyle='#274435';ctx.fillStyle='#9db8a8';ctx.font='12px sans-serif';ctx.lineWidth=1;
+  [lo,(lo+hi)/2,hi].forEach(function(y){
+    ctx.beginPath();ctx.moveTo(padL,Y(y));ctx.lineTo(W-padR,Y(y));ctx.stroke();
+    ctx.fillText(fmt(y,Math.abs(y)<10?2:0),6,Y(y)+4);});
+  if(zeroLine&&lo<0&&hi>0){ctx.strokeStyle='#5a7a68';ctx.beginPath();ctx.moveTo(padL,Y(0));ctx.lineTo(W-padR,Y(0));ctx.stroke();}
+  const stride=Math.max(1,Math.floor(n/900));
+  datasets.forEach(function(ds){
+    ctx.strokeStyle=ds.color;ctx.lineWidth=ds.width||1.6;ctx.beginPath();
+    for(let i=0;i<ds.data.length;i+=stride){
+      const x=X(i),y=Y(ds.data[i]);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+    ctx.stroke();});
+  ctx.lineWidth=1;ctx.fillStyle='#9db8a8';ctx.fillText('步數 →',W-70,H-6);
+}
+function renderCharts(series){
+  drawLines('priceCanvas',[
+    {data:series.ask,color:'#ff6b6b',width:1},
+    {data:series.bid,color:'#51cf66',width:1},
+    {data:series.mid,color:'#e8f3ec',width:1.8}],false);
+  drawLines('invCanvas',[{data:series.inv,color:'#ffd43b'}],true);
+  drawLines('pnlCanvas',[{data:series.pnl,color:'#4cc9f0'}],true);
+}
+function runSimulation(){
+  stopLive();
+  const p=readParams();state.params=p;
+  const res=simulate(p);state.lastResult=res;
+  renderSummary(res.summary,p);renderCharts(res.series);
+  return res;
+}
+function stopLive(){
+  if(state.liveTimer){clearInterval(state.liveTimer);state.liveTimer=null;}
+  const b=$('liveBtn');if(b)b.textContent='⏵ 即時播放';
+}
+function toggleLive(){
+  if(state.liveTimer){stopLive();return;}
+  const p=readParams();state.params=p;
+  const sim=createSim(p);state.live=sim;
+  $('liveBtn').textContent='⏸ 暫停';
+  state.liveTimer=setInterval(function(){
+    for(let i=0;i<25&&sim.t<p.steps;i++)sim.step();
+    renderSummary(sim.summary(),p);renderCharts(sim.series);
+    if(sim.t>=p.steps){stopLive();state.lastResult={params:p,summary:sim.summary(),series:sim.series};}
+  },60);
+}
+function runSweep(){
+  const p=readParams();
+  const spreads=[0.01,0.02,0.03,0.05,0.08,0.12,0.18,0.25];
+  const seeds=[];for(let i=1;i<=16;i++)seeds.push(i*7919);
+  const rows=sweepSpreads(p,spreads,seeds);state.lastSweep=rows;
+  let best=rows[0];rows.forEach(function(r){if(r.pnlMean>best.pnlMean)best=r;});
+  $('sweepOut').innerHTML='<table><thead><tr><th>半價差</th><th>平均損益</th><th>損益標準差</th><th>平均成交</th><th>知情成交</th><th>價差收入</th><th>逆向選擇損失</th><th>獲利種子比例</th></tr></thead><tbody>'
+    +rows.map(function(r){
+      return '<tr'+(r===best?' class="best"':'')+'><td>'+r.halfSpread.toFixed(2)+(r===best?' ⭐':'')+'</td>'
+        +'<td>'+signed(r.pnlMean)+'</td><td>'+fmt(r.pnlSd)+'</td><td>'+fmt(r.tradesMean,0)+'</td>'
+        +'<td>'+fmt(r.informedTradesMean,0)+'</td><td>'+signed(r.spreadRevenueMean)+'</td>'
+        +'<td>−'+fmt(r.adverseLossMean)+'</td><td>'+Math.round(r.winRate*100)+'%</td></tr>';}).join('')
+    +'</tbody></table><p class="note">在目前環境（σ='+p.sigma+'、知情者 '+Math.round(p.informedShare*100)+'%）下，平均最佳半價差約為 <b>'+best.halfSpread.toFixed(2)+'</b>。試著提高知情者比例或波動，再掃描一次——最佳價差會變寬。</p>';
+  return rows;
+}
+function setPreset(kind){
+  const p=Object.assign({},DEFAULT_PARAMS);
+  if(kind==='calm'){p.informedShare=0.05;p.sigma=0.06;p.halfSpread=0.04;}
+  else if(kind==='toxic'){p.informedShare=0.6;p.sigma=0.16;p.halfSpread=0.06;}
+  else if(kind==='noskew'){p.skew=0;}
+  writeParams(p);runSimulation();
+}
+function bindPair(rangeId,numId){
+  const r=$(rangeId),n=$(numId);if(!r||!n)return;
+  r.addEventListener('input',function(){n.value=r.value;});
+  n.addEventListener('input',function(){r.value=n.value;});
+}
+[['halfSpreadRange','halfSpread'],['sigmaRange','sigma'],['informedRange','informedPct'],
+ ['arrivalRange','arrivalPct'],['skewRange','skew'],['maxInvRange','maxInv'],
+ ['stepsRange','steps'],['seedRange','seed']].forEach(function(pair){bindPair(pair[0],pair[1]);});
+$('runBtn').addEventListener('click',runSimulation);
+$('liveBtn').addEventListener('click',toggleLive);
+$('sweepBtn').addEventListener('click',runSweep);
+$('presetCalm').addEventListener('click',function(){setPreset('calm');});
+$('presetToxic').addEventListener('click',function(){setPreset('toxic');});
+$('presetNoSkew').addEventListener('click',function(){setPreset('noskew');});
+writeParams(DEFAULT_PARAMS);runSimulation();
+
+window.__app={mulberry32:mulberry32,gauss:gauss,DEFAULT_PARAMS:DEFAULT_PARAMS,
+  normalizeParams:normalizeParams,quotesFor:quotesFor,createSim:createSim,
+  simulate:simulate,runBatch:runBatch,sweepSpreads:sweepSpreads,
+  runSimulation:runSimulation,runSweep:runSweep,setPreset:setPreset,state:state};
+</script>
+</body>
+</html>
